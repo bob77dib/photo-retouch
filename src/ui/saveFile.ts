@@ -1,6 +1,6 @@
 export interface SaveEnv {
-  /** Touch-first device (phone/tablet). */
-  coarsePointer: boolean;
+  /** iPhone or iPad: a web page can only reach the Photos app there through the share sheet. */
+  ios: boolean;
   canShare(files: File[]): boolean;
   share(files: File[]): Promise<void>;
   download(blob: Blob, name: string): void;
@@ -9,11 +9,12 @@ export interface SaveEnv {
 export type SaveResult = 'shared' | 'downloaded' | 'cancelled';
 
 /**
- * On a phone, opens the share sheet (so the picture can go to Photos); everywhere else, or when
- * sharing is unavailable or fails, downloads the file.
+ * On an iPhone/iPad, opens the share sheet ("이미지 저장" puts it in Photos). Everywhere else (Android,
+ * computers), or when sharing is unavailable or fails, saves the file straight to the device's downloads,
+ * which Android gallery apps show.
  */
 export async function saveBlob(blob: Blob, name: string, env: SaveEnv): Promise<SaveResult> {
-  if (env.coarsePointer) {
+  if (env.ios) {
     const file = new File([blob], name, { type: blob.type });
     if (env.canShare([file])) {
       try {
@@ -29,9 +30,15 @@ export async function saveBlob(blob: Blob, name: string, env: SaveEnv): Promise<
   return 'downloaded';
 }
 
+/** iPhone/iPad, including iPads whose browser reports itself as a Mac (they have a touch screen; Macs don't). */
+export function isIOS(userAgent: string, platform: string, maxTouchPoints: number): boolean {
+  if (/iPhone|iPad|iPod/.test(userAgent)) return true;
+  return platform === 'MacIntel' && maxTouchPoints > 1;
+}
+
 export function browserSaveEnv(): SaveEnv {
   return {
-    coarsePointer: window.matchMedia('(pointer: coarse)').matches,
+    ios: isIOS(navigator.userAgent, navigator.platform, navigator.maxTouchPoints),
     canShare: (files) => typeof navigator.canShare === 'function' && navigator.canShare({ files }),
     share: (files) => navigator.share({ files }),
     download(blob, name) {

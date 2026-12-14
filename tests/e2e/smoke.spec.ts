@@ -519,3 +519,28 @@ test('a pen stroke that loses pointer capture ends there: hovering afterwards do
   await drag(page, [0.3, 0.7], [0.7, 0.7]); // a fresh stroke still works
   expect(await equalAdjacentRatio(page, 210, 140, 260)).toBeGreaterThan(0.6);
 });
+
+test.describe('on an Android phone', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('Save puts the picture straight on the phone, with no share sheet', async ({ page }) => {
+    await page.evaluate(() => {
+      (window as unknown as { __shared: number }).__shared = 0;
+      Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+      Object.defineProperty(navigator, 'share', {
+        value: async () => { (window as unknown as { __shared: number }).__shared++; },
+        configurable: true,
+      });
+      window.__app.loadSynthetic(300, 200);
+    });
+    await settle(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('save').click()]);
+    expect(download.suggestedFilename()).toMatch(/\.png$/);
+    expect(await page.evaluate(() => (window as unknown as { __shared: number }).__shared)).toBe(0);
+    await expect(page.getByTestId('status')).toHaveText('저장했어요 (다운로드 폴더)');
+  });
+});

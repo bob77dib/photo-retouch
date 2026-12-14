@@ -188,8 +188,10 @@ export function mountShell(root: HTMLElement, deps: ShellDeps): void {
     await nextFrame(); // let the message show before the heavy full-size render
     try {
       const blob = await exportPng(render(original, store.get(), person ?? undefined));
-      const result = await saveBlob(blob, `retouched-${Date.now()}.png`, browserSaveEnv());
-      say(result === 'cancelled' ? '저장을 취소했어요' : result === 'shared' ? '저장했어요 (공유 화면)' : '저장했어요');
+      const env = browserSaveEnv();
+      if (env.ios) say('공유 화면에서 "이미지 저장"을 누르면 사진첩에 저장돼요');
+      const result = await saveBlob(blob, `retouched-${Date.now()}.png`, env);
+      say(result === 'cancelled' ? '저장을 취소했어요' : result === 'shared' ? '저장했어요' : '저장했어요 (다운로드 폴더)');
     } catch {
       say('저장하지 못했어요');
     } finally {
