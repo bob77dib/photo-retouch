@@ -4,6 +4,7 @@ import { createMediapipeAnalyzer } from './person/mediapipe';
 import { colorTab } from './ui/colorTab';
 import { mosaicTab } from './ui/mosaicTab';
 import { personTab } from './ui/personTab';
+import { registerOffline } from './offline';
 import { mountShell } from './ui/shell';
 
 const testMode = new URLSearchParams(location.search).has('test');
@@ -24,3 +25,7 @@ mountShell(document.getElementById('app')!, {
   tabs: { person: personTab, color: colorTab, mosaic: mosaicTab },
   testMode,
 });
+
+if (import.meta.env.PROD && !testMode) {
+  registerOffline().catch((err) => console.error('offline setup failed', err));
+}

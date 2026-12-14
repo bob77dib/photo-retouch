@@ -10,7 +10,8 @@
     "test": "vitest run",
     "e2e": "playwright test --trace off",
     "models": "node scripts/fetch-models.mjs",
-    "verify": "node scripts/fetch-models.mjs && vitest run && playwright test --trace off"
+    "e2e:pwa": "playwright test -c playwright.pwa.config.ts --trace off",
+    "verify": "node scripts/fetch-models.mjs && vitest run && playwright test --trace off && playwright test -c playwright.pwa.config.ts --trace off"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
