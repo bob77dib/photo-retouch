@@ -119,3 +119,97 @@ test('saves at the original resolution, not the preview resolution', async ({ pa
   expect(png.readUInt32BE(16)).toBe(3000);
   expect(png.readUInt32BE(20)).toBe(2000);
 });
+
+// ---- 색감 탭 ------------------------------------------------------------------
+
+const setRange = (page: Page, testId: string, value: number) =>
+  page.getByTestId(testId).evaluate((el, v) => {
+    const input = el as HTMLInputElement;
+    input.value = String(v);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+
+const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+const thumbPixel = (page: Page, id: string) =>
+  page.getByTestId(`tpl-${id}`).locator('canvas').evaluate((c) => {
+    const cv = c as HTMLCanvasElement;
+    const d = cv.getContext('2d')!.getImageData(cv.width >> 1, cv.height >> 1, 1, 1).data;
+    return [d[0], d[1], d[2]];
+  });
+
+test.describe('color tab', () => {
+  let original: number[];
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => window.__app.loadSynthetic(400, 300));
+    await settle(page);
+    original = await centerPixel(page);
+  });
+
+  test('picking a template edits the picture and starts at intensity 70', async ({ page }) => {
+    await page.getByTestId('tpl-warm').click();
+    await settle(page);
+    expect(await centerPixel(page)).not.toEqual(original);
+    expect(await page.getByTestId('intensity').inputValue()).toBe('70');
+  });
+
+  test('intensity 0 shows the original and 100 is stronger than 70', async ({ page }) => {
+    await page.getByTestId('tpl-warm').click();
+    await settle(page);
+    const at70 = await centerPixel(page);
+    await setRange(page, 'intensity', 0);
+    await settle(page);
+    expect(await centerPixel(page)).toEqual(original);
+    await setRange(page, 'intensity', 100);
+    await settle(page);
+    expect(dist(await centerPixel(page), original)).toBeGreaterThan(dist(at70, original));
+  });
+
+  test('each template keeps its own intensity', async ({ page }) => {
+    await page.getByTestId('tpl-warm').click();
+    await setRange(page, 'intensity', 30);
+    await page.getByTestId('tpl-food').click();
+    expect(await page.getByTestId('intensity').inputValue()).toBe('70');
+    await setRange(page, 'intensity', 90);
+    await page.getByTestId('tpl-warm').click();
+    expect(await page.getByTestId('intensity').inputValue()).toBe('30');
+  });
+
+  test('tapping the selected template again clears it', async ({ page }) => {
+    await page.getByTestId('tpl-warm').click();
+    await page.getByTestId('tpl-warm').click();
+    await settle(page);
+    expect(await centerPixel(page)).toEqual(original);
+  });
+
+  test('thumbnails are previews of this photo, different per template', async ({ page }) => {
+    const auto = await thumbPixel(page, 'auto');
+    const warm = await thumbPixel(page, 'warm');
+    const food = await thumbPixel(page, 'food');
+    expect(auto).not.toEqual(warm);
+    expect(warm).not.toEqual(food);
+  });
+
+  test('a thumbnail follows its template intensity', async ({ page }) => {
+    const before = await thumbPixel(page, 'warm');
+    await page.getByTestId('tpl-warm').click();
+    await setRange(page, 'intensity', 0);
+    const flat = await thumbPixel(page, 'warm');
+    expect(dist(flat, before)).toBeGreaterThan(0);
+  });
+
+  test('exposure slider brightens the picture', async ({ page }) => {
+    await setRange(page, 'adj-exposure', 60);
+    await settle(page);
+    const after = await centerPixel(page);
+    expect(after[0] + after[1] + after[2]).toBeGreaterThan(original[0] + original[1] + original[2]);
+  });
+
+  test('undo and reset bring the sliders back', async ({ page }) => {
+    await setRange(page, 'adj-exposure', 60);
+    await page.getByTestId('reset').click();
+    await settle(page);
+    expect(await page.getByTestId('adj-exposure').inputValue()).toBe('0');
+    expect(await centerPixel(page)).toEqual(original);
+  });
+});

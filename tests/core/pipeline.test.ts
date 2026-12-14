@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBuf, type ImageBuf } from '../../src/core/image';
 import type { Mask, Stroke } from '../../src/core/strokes';
 import { defaultState, render, type EditState } from '../../src/pipeline';
@@ -175,5 +175,40 @@ describe('createStore', () => {
     const store = createStore(defaultState());
     expect(() => store.undo()).not.toThrow();
     expect(store.get()).toEqual(defaultState());
+  });
+});
+
+describe('createStore coalescing', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('rapid sets with the same key undo in a single step', () => {
+    vi.useFakeTimers();
+    const store = createStore(defaultState());
+    for (const v of [10, 20, 30, 40]) {
+      store.set({ adjust: { ...store.get().adjust, exposure: v } }, 'adj-exposure');
+      vi.advanceTimersByTime(50);
+    }
+    expect(store.get().adjust.exposure).toBe(40);
+    store.undo();
+    expect(store.get().adjust.exposure).toBe(0);
+  });
+
+  it('a pause longer than the window starts a new undo step', () => {
+    vi.useFakeTimers();
+    const store = createStore(defaultState());
+    store.set({ adjust: { ...store.get().adjust, exposure: 10 } }, 'adj-exposure');
+    vi.advanceTimersByTime(2000);
+    store.set({ adjust: { ...store.get().adjust, exposure: 50 } }, 'adj-exposure');
+    store.undo();
+    expect(store.get().adjust.exposure).toBe(10);
+  });
+
+  it('a different key never merges', () => {
+    vi.useFakeTimers();
+    const store = createStore(defaultState());
+    store.set({ adjust: { ...store.get().adjust, exposure: 10 } }, 'adj-exposure');
+    store.set({ adjust: { ...store.get().adjust, contrast: 10 } }, 'adj-contrast');
+    store.undo();
+    expect(store.get().adjust).toEqual({ exposure: 10, contrast: 0, temperature: 0, saturation: 0 });
   });
 });
