@@ -21,9 +21,12 @@ export function createMask(w: number, h: number): Mask {
   return { width: w, height: h, data: new Uint8Array(w * h) };
 }
 
-/** Paints strokes in order; erase strokes clear. Out-of-range parts are clipped. */
-export function rasterizeStrokes(strokes: Stroke[], w: number, h: number): Mask {
-  const mask = createMask(w, h);
+/**
+ * Paints strokes in order; erase strokes clear. Out-of-range parts are clipped.
+ * With `base`, painting starts from a copy of it (resized to w x h if needed).
+ */
+export function rasterizeStrokes(strokes: Stroke[], w: number, h: number, base?: Mask): Mask {
+  const mask = base ? resizeMask(base, w, h) : createMask(w, h);
   const long = Math.max(w, h);
   for (const s of strokes) {
     if (s.points.length === 0) continue;
@@ -60,4 +63,18 @@ function stampSegment(
       if (cx * cx + cy * cy <= r2) m.data[y * m.width + x] = value;
     }
   }
+}
+
+/** Nearest-neighbour resize, for carrying a mask between preview and export resolution. Always a copy. */
+export function resizeMask(m: Mask, w: number, h: number): Mask {
+  if (m.width === w && m.height === h) return { width: w, height: h, data: new Uint8Array(m.data) };
+  const out = createMask(w, h);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(m.height - 1, Math.floor(((y + 0.5) * m.height) / h));
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(m.width - 1, Math.floor(((x + 0.5) * m.width) / w));
+      out.data[y * w + x] = m.data[sy * m.width + sx];
+    }
+  }
+  return out;
 }
