@@ -1,6 +1,6 @@
 import { FaceLandmarker, FilesetResolver, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { ImageBuf } from '../core/image';
-import { categoriesToMask, choosePerson, MODEL_FILES, type PersonAnalyzer, type PersonData } from './analyzer';
+import { categoriesToMask, choosePerson, keepComponentsAt, MODEL_FILES, type PersonAnalyzer, type PersonData } from './analyzer';
 
 interface Models {
   segmenter: ImageSegmenter;
@@ -56,7 +56,13 @@ export function createMediapipeAnalyzer(baseUrl: string = import.meta.env.BASE_U
 
       const anyPerson = mask?.data.some((v) => v !== 0) ?? false;
       if (!mask || !anyPerson || (!chosen.face && !chosen.pose)) return null;
-      return { mask, landmarks: { face: chosen.face, pose: chosen.pose } };
+
+      // The segmenter marks everybody. Keep only the chosen person's blob so a neighbour is not warped.
+      const anchors = [
+        ...(chosen.pose ?? []).filter((p) => p.visibility >= 0.5),
+        ...(chosen.face ?? []).filter((_, i) => i % 6 === 0),
+      ];
+      return { mask: keepComponentsAt(mask, anchors), landmarks: { face: chosen.face, pose: chosen.pose } };
     },
   };
 }

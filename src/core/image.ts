@@ -63,12 +63,34 @@ export function downscale(b: ImageBuf, maxSide: number): ImageBuf {
   return out;
 }
 
-/** Browser only. Honors EXIF orientation so portrait photos open upright. */
-export async function loadImageFile(file: File): Promise<ImageBuf> {
+/** Photos above this many pixels are opened shrunk: iOS Safari caps canvases near 16.7 MP and the pixel passes need ~10 buffers. */
+export const MAX_PIXELS = 16_000_000;
+
+/** The size a w x h photo must be shrunk to so it fits `maxPixels`, or null if it already fits. */
+export function pixelLimitSize(w: number, h: number, maxPixels: number): { width: number; height: number } | null {
+  if (w * h <= maxPixels) return null;
+  const k = Math.sqrt(maxPixels / (w * h));
+  return { width: Math.max(1, Math.floor(w * k)), height: Math.max(1, Math.floor(h * k)) };
+}
+
+export interface LoadedImage {
+  buf: ImageBuf;
+  /** The photo's own size if it had to be shrunk to MAX_PIXELS, else null. */
+  downscaledFrom: { width: number; height: number } | null;
+}
+
+/** Browser only. Honors EXIF orientation so portrait photos open upright; shrinks photos above MAX_PIXELS. */
+export async function loadImageFile(file: File): Promise<LoadedImage> {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const limit = pixelLimitSize(bmp.width, bmp.height, MAX_PIXELS);
+  let use = bmp;
   try {
-    return bitmapToBuf(bmp);
+    if (limit) {
+      use = await createImageBitmap(bmp, { resizeWidth: limit.width, resizeHeight: limit.height, resizeQuality: 'high' });
+    }
+    return { buf: bitmapToBuf(use), downscaledFrom: limit ? { width: bmp.width, height: bmp.height } : null };
   } finally {
+    if (use !== bmp) use.close();
     bmp.close();
   }
 }

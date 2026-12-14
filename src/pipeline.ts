@@ -35,6 +35,9 @@ export function defaultState(): EditState {
   };
 }
 
+/** Mosaic cells never get smaller than this, so plates / ID numbers cannot stay readable. */
+const MIN_MOSAIC_BLOCK_PX = 6;
+
 const isZero = (o: object) => Object.values(o).every((v) => v === 0);
 
 /**
@@ -66,7 +69,7 @@ export function render(src: ImageBuf, state: EditState, person?: PersonData): Im
 
   if (state.mosaicStrokes.length > 0) {
     const mask = rasterizeStrokes(state.mosaicStrokes, w, h);
-    const block = Math.max(1, Math.round((state.mosaicBlock * Math.max(w, h)) / 1000));
+    const block = Math.max(MIN_MOSAIC_BLOCK_PX, Math.round((state.mosaicBlock * Math.max(w, h)) / 1000));
     cur = applyMosaic(cur, mask, block);
   }
 

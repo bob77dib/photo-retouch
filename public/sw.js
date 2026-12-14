@@ -1,7 +1,8 @@
 // Service worker: lets the app (and its bundled AI models) open with no network.
 // - Pages: network first, falling back to the cached copy.
 // - Everything else from this origin: cache first, filled on first use (src/offline.ts pre-fills it).
-const CACHE = 'retouch-v1';
+// __BUILD_ID__ is replaced at build time (vite.config.ts), so every release gets its own cache and old files are dropped.
+const CACHE = 'retouch-__BUILD_ID__';
 // Servers often send `Vary: Origin`; a module script asks with an Origin header and our pre-fill did not,
 // so without ignoreVary the cached copy would not be found offline.
 const MATCH = { ignoreVary: true };

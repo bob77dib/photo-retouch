@@ -212,3 +212,14 @@ describe('createStore coalescing', () => {
     expect(store.get().adjust).toEqual({ exposure: 10, contrast: 0, temperature: 0, saturation: 0 });
   });
 });
+
+describe('mosaic cell size has a floor (so ID numbers / plates cannot stay readable)', () => {
+  it('even at the smallest slider value, cells are at least 6px', () => {
+    const noisy = photo(64, 64);
+    const wide: Stroke = { points: [{ x: 0.5, y: 0.5 }], radius: 0.8, erase: false };
+    const out = render(noisy, withState({ mosaicStrokes: [wide], mosaicBlock: 1 }));
+    // 6px grid: pixels (30..35, 30..35) are one cell
+    const at = (x: number, y: number) => Array.from(out.data.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3)).join(',');
+    for (const [x, y] of [[30, 30], [35, 35], [30, 35], [35, 30]]) expect(at(x, y)).toBe(at(32, 32));
+  });
+});

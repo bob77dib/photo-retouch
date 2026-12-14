@@ -2,6 +2,8 @@ import { downscale, exportPng, loadImageFile, type ImageBuf } from '../core/imag
 import type { PersonAnalyzer } from '../person/analyzer';
 import { defaultState, render, type PersonData } from '../pipeline';
 import { createStore, type Store } from '../state';
+import { nextFrame } from './frame';
+import { browserSaveEnv, saveBlob } from './saveFile';
 
 export type TabId = 'person' | 'color' | 'mosaic';
 
@@ -165,7 +167,11 @@ export function mountShell(root: HTMLElement, deps: ShellDeps): void {
     if (!file) return;
     say('여는 중…');
     try {
-      setImage(await loadImageFile(file));
+      const { buf, downscaledFrom } = await loadImageFile(file);
+      setImage(buf);
+      if (downscaledFrom) {
+        say(`큰 사진(${downscaledFrom.width}×${downscaledFrom.height})이라 ${buf.width}×${buf.height}로 줄여서 열었어요`);
+      }
     } catch {
       say('이 사진은 열 수 없어요');
     }
@@ -179,15 +185,11 @@ export function mountShell(root: HTMLElement, deps: ShellDeps): void {
     if (!original) { say('먼저 사진을 열어 주세요'); return; }
     saveBtn.disabled = true;
     say('저장하는 중…');
+    await nextFrame(); // let the message show before the heavy full-size render
     try {
       const blob = await exportPng(render(original, store.get(), person ?? undefined));
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `retouched-${Date.now()}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      say('저장했어요');
+      const result = await saveBlob(blob, `retouched-${Date.now()}.png`, browserSaveEnv());
+      say(result === 'cancelled' ? '저장을 취소했어요' : result === 'shared' ? '저장했어요 (공유 화면)' : '저장했어요');
     } catch {
       say('저장하지 못했어요');
     } finally {

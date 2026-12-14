@@ -1,5 +1,5 @@
 import type { ImageBuf } from '../core/image';
-import type { Mask } from '../core/strokes';
+import { createMask, type Mask } from '../core/strokes';
 import type { PersonLandmarks } from './params';
 
 /** What the person analysis found in a photo. Landmarks are 0..1 fractions; the mask is at analysis resolution. */
@@ -70,5 +70,54 @@ export function choosePerson(
       out.face = faces.reduce((best, f) => (bboxArea(f) > bboxArea(best) ? f : best));
     }
   }
+  return out;
+}
+
+/**
+ * Keeps only the connected blobs of a person mask that contain one of the chosen person's
+ * landmarks (0..1 fractions), so the person standing next to them is not reshaped too.
+ * If no landmark lands on the mask, keeps the largest blob. Never modifies its input.
+ */
+export function keepComponentsAt(mask: Mask, points: Pt[]): Mask {
+  const { width: w, height: h, data } = mask;
+  const labels = new Int32Array(w * h);
+  const sizes: number[] = [0];
+  const stack: number[] = [];
+  let n = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (!data[i] || labels[i]) continue;
+    n++;
+    let size = 0;
+    labels[i] = n;
+    stack.push(i);
+    while (stack.length) {
+      const p = stack.pop()!;
+      size++;
+      const x = p % w;
+      const push = (q: number) => { if (data[q] && !labels[q]) { labels[q] = n; stack.push(q); } };
+      if (x > 0) push(p - 1);
+      if (x < w - 1) push(p + 1);
+      if (p >= w) push(p - w);
+      if (p < data.length - w) push(p + w);
+    }
+    sizes[n] = size;
+  }
+
+  const keep = new Set<number>();
+  for (const pt of points) {
+    if (!(pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1)) continue;
+    const x = Math.min(w - 1, Math.floor(pt.x * w));
+    const y = Math.min(h - 1, Math.floor(pt.y * h));
+    const l = labels[y * w + x];
+    if (l) keep.add(l);
+  }
+  if (keep.size === 0 && n > 0) {
+    let best = 1;
+    for (let l = 2; l <= n; l++) if (sizes[l] > sizes[best]) best = l;
+    keep.add(best);
+  }
+
+  const out = createMask(w, h);
+  for (let i = 0; i < data.length; i++) if (labels[i] && keep.has(labels[i])) out.data[i] = 255;
   return out;
 }

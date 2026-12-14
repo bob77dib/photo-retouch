@@ -66,3 +66,9 @@ test('works offline once it has been opened online: reload, open a photo, analyz
   await page.getByTestId('tpl-warm').click(); // editing still works
   await context.setOffline(false);
 });
+
+test('the service worker cache name carries a per-build id, so a new release replaces old files', async ({ page }) => {
+  const sw = await (await page.request.get(`${ORIGIN}/sw.js`)).text();
+  expect(sw).not.toContain('__BUILD_ID__');
+  expect(sw).toMatch(/retouch-[0-9a-f]{8,}/);
+});

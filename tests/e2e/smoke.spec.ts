@@ -317,7 +317,7 @@ test.describe('mosaic tab', () => {
 
 declare global {
   interface Window {
-    __fakePerson: { mode: 'person' | 'none' | 'face-only' };
+    __fakePerson: { mode: 'person' | 'none' | 'face-only' | 'upper-body' };
   }
 }
 
@@ -350,7 +350,7 @@ const diffAgainstSnapshot = (page: Page, r: { x0: number; y0: number; x1: number
   }, r);
 
 test.describe('person tab', () => {
-  async function openPhoto(page: Page, mode: 'person' | 'none' | 'face-only' = 'person') {
+  async function openPhoto(page: Page, mode: 'person' | 'none' | 'face-only' | 'upper-body' = 'person') {
     await page.evaluate((m) => { window.__fakePerson.mode = m; }, mode);
     await page.evaluate(() => window.__app.loadSynthetic(400, 300));
     await page.locator('[data-tab="person"]').click();
@@ -417,6 +417,15 @@ test.describe('person tab', () => {
     await expect(page.getByTestId('person-status')).toContainText('몸은 인식되지 않았어요');
   });
 
+  test('a head-and-shoulders photo: sliders that cannot work (waist, legs) are off and named', async ({ page }) => {
+    await openPhoto(page, 'upper-body');
+    await expect(page.getByTestId('p-jaw')).toBeEnabled();
+    await expect(page.getByTestId('p-arm')).toBeEnabled();
+    await expect(page.getByTestId('p-waist')).toBeDisabled();
+    await expect(page.getByTestId('p-leg')).toBeDisabled();
+    await expect(page.getByTestId('person-status')).toContainText('허리');
+  });
+
   test('the person brush eraser keeps a corrected area out of the reshaping', async ({ page }) => {
     await openPhoto(page);
     await expect(page.getByTestId('p-waist')).toBeEnabled();
@@ -436,4 +445,77 @@ test.describe('person tab', () => {
     await page.locator('[data-tab="color"]').click();
     await expect(page.getByTestId('person-outline')).toBeHidden();
   });
+});
+
+// ---- 검토 후 수정 ------------------------------------------------------------------
+
+test('a photo above 16 megapixels is opened shrunk, with a notice, and saved at that size', async ({ page }) => {
+  const jpeg = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 5000; c.height = 4000; // 20 MP
+    const g = c.getContext('2d')!;
+    const grad = g.createLinearGradient(0, 0, 5000, 4000);
+    grad.addColorStop(0, '#246'); grad.addColorStop(1, '#fa6');
+    g.fillStyle = grad; g.fillRect(0, 0, 5000, 4000);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.8));
+    let s = '';
+    new Uint8Array(await blob.arrayBuffer()).forEach((b) => (s += String.fromCharCode(b)));
+    return btoa(s);
+  });
+  await page.getByTestId('file-input').setInputFiles({ name: 'big.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') });
+  await expect(page.getByTestId('status')).toContainText('줄여서', { timeout: 20000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('save').click()]);
+  const fs = await import('node:fs');
+  const png = fs.readFileSync((await download.path())!);
+  const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+  expect(w * h).toBeLessThanOrEqual(16_000_000);
+  expect(Math.abs(w / h - 1.25)).toBeLessThan(0.01);
+});
+
+test('pressing save lets the screen show "saving" within a frame or two, before the heavy work', async ({ page }) => {
+  await page.evaluate(() => window.__app.loadSynthetic(4600, 3400));
+  await page.evaluate(() => window.__app.store.set({ templateId: 'food', adjust: { exposure: 30, contrast: 10, temperature: 0, saturation: 10 } }));
+  await page.evaluate(() => {
+    const w = window as unknown as { __delay: number | null };
+    w.__delay = null;
+    let t0 = 0;
+    document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-testid="save"]')) t0 = performance.now(); }, true);
+    const status = document.querySelector('[data-testid="status"]')!;
+    const tick = () => {
+      if (t0 && w.__delay === null && status.textContent === '저장하는 중…') w.__delay = performance.now() - t0;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await Promise.all([page.waitForEvent('download'), page.getByTestId('save').click()]);
+  const delay = await page.evaluate(() => (window as unknown as { __delay: number | null }).__delay);
+  expect(delay).not.toBeNull();
+  expect(delay!).toBeLessThan(150);
+});
+
+test('the mosaic cell-size slider starts at 8 (no cells small enough to read through)', async ({ page }) => {
+  await page.locator('[data-tab="mosaic"]').click();
+  expect(await page.getByTestId('mosaic-block').getAttribute('min')).toBe('8');
+});
+
+test('a pen stroke that loses pointer capture ends there: hovering afterwards does not paint, and the next stroke works', async ({ page }) => {
+  await page.evaluate(() => window.__app.loadSynthetic(400, 300));
+  await page.locator('[data-tab="mosaic"]').click();
+  await settle(page);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  const at = (fx: number, fy: number) => [box.x + box.width * fx, box.y + box.height * fy] as const;
+  await page.mouse.move(...at(0.3, 0.3));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.4, 0.3), { steps: 3 });
+  await page.evaluate(() => document.querySelector('canvas')!.releasePointerCapture(1)); // capture lost, no pointerup on the canvas
+  await page.mouse.move(5, 5);
+  await page.mouse.up(); // lands on the header, not the canvas
+
+  await page.mouse.move(...at(0.3, 0.7)); // hover only, button is up
+  await page.mouse.move(...at(0.7, 0.7), { steps: 8 });
+  await settle(page);
+  expect(await equalAdjacentRatio(page, 210, 140, 260)).toBeLessThan(0.2); // nothing painted by hovering
+
+  await drag(page, [0.3, 0.7], [0.7, 0.7]); // a fresh stroke still works
+  expect(await equalAdjacentRatio(page, 210, 140, 260)).toBeGreaterThan(0.6);
 });

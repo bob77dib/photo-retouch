@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_PUSH_RATIO,
   NEUTRAL_PERSON,
+  availableParams,
   personParamsToPushes,
   type PersonLandmarks,
   type PersonParams,
@@ -102,5 +103,33 @@ describe('personParamsToPushes', () => {
     expect(personParamsToPushes(only('waist', 150), lm, W, H)).toEqual(
       personParamsToPushes(only('waist', 100), lm, W, H),
     );
+  });
+});
+
+describe('availableParams (which sliders can do anything for this photo)', () => {
+  const all = (v: boolean) => ({ jaw: v, faceWidth: v, eyeSize: v, nose: v, mouthCorner: v, waist: v, arm: v, leg: v, shoulder: v });
+
+  it('everything is available when the whole person is recognized', () => {
+    expect(availableParams(doll(), W, H)).toEqual(all(true));
+  });
+
+  it('only the face sliders when just the face was recognized', () => {
+    expect(availableParams({ face: doll().face }, W, H)).toEqual({ ...all(false), jaw: true, faceWidth: true, eyeSize: true, nose: true, mouthCorner: true });
+  });
+
+  it('hips and knees not visible (head-and-shoulders photo): waist and leg are off, arms and shoulders stay', () => {
+    const lm = doll();
+    for (const i of [23, 24, 25, 26]) lm.pose![i] = { ...lm.pose![i], visibility: 0.1 };
+    expect(availableParams(lm, W, H)).toMatchObject({ waist: false, leg: false, arm: true, shoulder: true, jaw: true });
+  });
+
+  it('a joint outside the frame (extrapolated by the model) does not count as recognized', () => {
+    const lm = doll();
+    lm.pose![12] = { x: 1.2, y: 0.45, visibility: 1 };
+    expect(availableParams(lm, W, H).shoulder).toBe(false);
+  });
+
+  it('nothing is available when nothing was recognized', () => {
+    expect(availableParams({}, W, H)).toEqual(all(false));
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cloneBuf, createBuf, downscale } from '../../src/core/image';
+import { cloneBuf, createBuf, downscale, MAX_PIXELS, pixelLimitSize } from '../../src/core/image';
 
 describe('ImageBuf', () => {
   it('createBuf fills every pixel with the given RGBA', () => {
@@ -32,5 +32,24 @@ describe('ImageBuf', () => {
     expect(s.height).toBe(50);
     expect(s).not.toBe(src);
     expect(s.data).not.toBe(src.data);
+  });
+});
+
+describe('pixelLimitSize', () => {
+  it('leaves photos within the limit alone', () => {
+    expect(pixelLimitSize(4000, 3000, MAX_PIXELS)).toBeNull(); // 12 MP
+  });
+
+  it('shrinks bigger photos under the limit, keeping the aspect ratio', () => {
+    for (const [w, h] of [[5000, 4000], [8000, 6000], [9000, 12000]]) {
+      const s = pixelLimitSize(w, h, MAX_PIXELS)!;
+      expect(s.width * s.height).toBeLessThanOrEqual(MAX_PIXELS);
+      expect(s.width * s.height).toBeGreaterThan(MAX_PIXELS * 0.97);
+      expect(Math.abs(s.width / s.height - w / h)).toBeLessThan(0.01);
+    }
+  });
+
+  it('MAX_PIXELS is 16 million', () => {
+    expect(MAX_PIXELS).toBe(16_000_000);
   });
 });

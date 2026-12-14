@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { categoriesToMask, choosePerson, MODEL_FILES } from '../../src/person/analyzer';
+import { categoriesToMask, choosePerson, keepComponentsAt, MODEL_FILES } from '../../src/person/analyzer';
 
 const root = join(__dirname, '..', '..');
 
@@ -67,5 +67,44 @@ describe('choosePerson', () => {
     const r = choosePerson([], [p]);
     expect(r.pose).toBe(p);
     expect(r.face).toBeUndefined();
+  });
+});
+
+describe('keepComponentsAt (retouch only the chosen person, not their neighbour)', () => {
+  // 10x4 mask: blob A at x 0..2, blob B at x 6..9, separated by empty columns
+  const make = () => {
+    const w = 10, h = 4, data = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x <= 2 || x >= 6) data[y * w + x] = 255;
+    return { width: w, height: h, data };
+  };
+  const columns = (m: { width: number; height: number; data: Uint8Array }) =>
+    [...new Set(Array.from(m.data).flatMap((v, i) => (v ? [i % m.width] : [])))];
+
+  it('keeps only the blob that holds the chosen person\'s landmarks', () => {
+    const m = keepComponentsAt(make(), [{ x: 0.15, y: 0.5 }]);
+    expect(columns(m)).toEqual([0, 1, 2]);
+  });
+
+  it('keeps every blob that has a landmark in it', () => {
+    const m = keepComponentsAt(make(), [{ x: 0.1, y: 0.5 }, { x: 0.8, y: 0.5 }]);
+    expect(columns(m)).toEqual([0, 1, 2, 6, 7, 8, 9]);
+  });
+
+  it('falls back to the largest blob when no landmark lands on the mask', () => {
+    const m = keepComponentsAt(make(), [{ x: 0.5, y: 0.5 }]);
+    expect(columns(m)).toEqual([6, 7, 8, 9]);
+  });
+
+  it('ignores landmarks outside the picture and does not modify its input', () => {
+    const input = make();
+    const before = Uint8Array.from(input.data);
+    const m = keepComponentsAt(input, [{ x: -0.5, y: 2 }, { x: 0.1, y: 0.5 }]);
+    expect(columns(m)).toEqual([0, 1, 2]);
+    expect(Array.from(input.data)).toEqual(Array.from(before));
+  });
+
+  it('returns an empty mask for an empty mask', () => {
+    const m = keepComponentsAt({ width: 3, height: 3, data: new Uint8Array(9) }, [{ x: 0.5, y: 0.5 }]);
+    expect(m.data.every((v) => v === 0)).toBe(true);
   });
 });

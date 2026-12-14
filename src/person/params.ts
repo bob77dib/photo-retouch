@@ -52,6 +52,14 @@ function makePush(c: Pt, dir: Pt, magnitude: number, radius: number): Push | nul
   return { cx: c.x, cy: c.y, dx: (dir.x / n) * magnitude, dy: (dir.y / n) * magnitude, radius };
 }
 
+/** Which sliders can actually do something for this photo's recognized landmarks. */
+export function availableParams(lm: PersonLandmarks, w: number, h: number): Record<keyof PersonParams, boolean> {
+  const keys = Object.keys(NEUTRAL_PERSON) as (keyof PersonParams)[];
+  return Object.fromEntries(
+    keys.map((k) => [k, personParamsToPushes({ ...NEUTRAL_PERSON, [k]: 100 }, lm, w, h).length > 0]),
+  ) as Record<keyof PersonParams, boolean>;
+}
+
 export function personParamsToPushes(p: PersonParams, lm: PersonLandmarks, w: number, h: number): Push[] {
   return [...facePushes(p, lm.face, w, h), ...bodyPushes(p, lm.pose, w, h)];
 }
@@ -64,6 +72,7 @@ function facePushes(p: PersonParams, face: PersonLandmarks['face'], w: number, h
   const at = (i: number): Pt => ({ x: face[i].x * w, y: face[i].y * h });
   const cap = faceRef * MAX_PUSH_RATIO;
   const add = (pt: Pt, dir: Pt, v: number, scale: number, radius: number) => {
+    if (pt.x < 0 || pt.x > w || pt.y < 0 || pt.y > h) return; // off-frame landmarks are guesses
     const x = makePush(pt, dir, (clamp100(v) / 100) * cap * scale, radius);
     if (x) out.push(x);
   };
@@ -103,7 +112,8 @@ function facePushes(p: PersonParams, face: PersonLandmarks['face'], w: number, h
 function bodyPushes(p: PersonParams, pose: PersonLandmarks['pose'], w: number, h: number): Push[] {
   const out: Push[] = [];
   if (!pose || pose.length < 29) return out;
-  const ok = (...ids: number[]) => ids.every((i) => pose[i] && pose[i].visibility >= MIN_VISIBILITY);
+  const ok = (...ids: number[]) =>
+    ids.every((i) => pose[i] && pose[i].visibility >= MIN_VISIBILITY && pose[i].x >= 0 && pose[i].x <= 1 && pose[i].y >= 0 && pose[i].y <= 1);
   const at = (i: number): Pt => ({ x: pose[i].x * w, y: pose[i].y * h });
 
   // Reference length: shoulder width, falling back to hip width.

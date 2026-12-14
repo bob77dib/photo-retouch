@@ -1,5 +1,6 @@
 import { rasterizeStrokes, type Stroke } from '../core/strokes';
-import type { PersonParams } from '../person/params';
+import { availableParams, type PersonParams } from '../person/params';
+import { nextFrame } from './frame';
 import type { TabContext, TabModule } from './shell';
 
 const FACE: [keyof PersonParams, string][] = [
@@ -91,30 +92,36 @@ export const personTab: TabModule = {
 
     // ---- analysis of each newly opened photo ------------------------------------------------
     let token = 0;
-    const setEnabled = (face: boolean, body: boolean) => {
-      for (const [k, el] of sliders) el.disabled = !(FACE.some(([f]) => f === k) ? face : body);
-    };
+    const labelOf = new Map([...FACE, ...BODY]);
     ctx.onImageChange(() => {
       const mine = ++token;
       const src = ctx.getPreviewSource();
       ctx.setPerson(null);
-      setEnabled(false, false);
+      for (const el of sliders.values()) el.disabled = true;
       drawOutline();
       if (!src) return;
       status.textContent = '사람을 찾는 중…';
-      ctx.analyzer.analyze(src).then(
+      // let the photo and this message paint before the (blocking) analysis starts
+      nextFrame().then(() => ctx.analyzer.analyze(src)).then(
         (data) => {
           if (mine !== token) return; // a newer photo was opened meanwhile
           ctx.setPerson(data);
           if (!data) {
             status.textContent = '사람이 인식되지 않았어요. 색감과 모자이크는 그대로 쓸 수 있어요.';
           } else {
-            const hasFace = !!data.landmarks.face;
-            const hasBody = !!data.landmarks.pose;
-            setEnabled(hasFace, hasBody);
-            status.textContent = hasFace && hasBody
-              ? '사람을 찾았어요'
-              : `사람을 찾았어요. ${hasFace ? '몸은' : '얼굴은'} 인식되지 않았어요.`;
+            // Enable only the sliders that can do something for the parts that were actually recognized.
+            const avail = availableParams(data.landmarks, 1000, 1000);
+            for (const [k, el] of sliders) el.disabled = !avail[k];
+            const off = (list: [keyof PersonParams, string][]) => list.filter(([k]) => !avail[k]);
+            const faceOff = off(FACE), bodyOff = off(BODY);
+            let note = '';
+            if (faceOff.length === FACE.length) note = ' 얼굴은 인식되지 않았어요.';
+            else if (bodyOff.length === BODY.length) note = ' 몸은 인식되지 않았어요.';
+            else if (faceOff.length + bodyOff.length > 0) {
+              const names = [...faceOff, ...bodyOff].map(([k]) => labelOf.get(k)).join(', ');
+              note = ` ${names}은(는) 사진에 충분히 보이지 않아 쓸 수 없어요.`;
+            }
+            status.textContent = note ? `사람을 찾았어요.${note}` : '사람을 찾았어요';
           }
           drawOutline();
         },
@@ -183,6 +190,7 @@ export const personTab: TabModule = {
     const finish = (e: PointerEvent) => { if (active && e.pointerId === active.pointerId) active = null; };
     canvas.addEventListener('pointerup', finish);
     canvas.addEventListener('pointercancel', finish);
+    canvas.addEventListener('lostpointercapture', finish); // capture lost without an up: end the stroke, don't keep painting
 
     // ---- keep controls and outline in line with the store (undo / reset / edits) ------------------
     ctx.store.subscribe(() => {

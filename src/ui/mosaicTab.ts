@@ -14,7 +14,7 @@ export const mosaicTab: TabModule = {
       </label>
       <label class="row">
         <span>알갱이</span>
-        <input type="range" min="4" max="60" step="1" value="${ctx.store.get().mosaicBlock}" data-testid="mosaic-block">
+        <input type="range" min="8" max="60" step="1" value="${ctx.store.get().mosaicBlock}" data-testid="mosaic-block">
         <output>${ctx.store.get().mosaicBlock}</output>
       </label>
       <div class="btn-row">
@@ -88,5 +88,6 @@ export const mosaicTab: TabModule = {
     };
     canvas.addEventListener('pointerup', finish);
     canvas.addEventListener('pointercancel', finish);
+    canvas.addEventListener('lostpointercapture', finish); // capture lost without an up: end the stroke, don't keep painting
   },
 };
