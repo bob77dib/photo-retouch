@@ -312,3 +312,128 @@ test.describe('mosaic tab', () => {
     expect(await equalAdjacentRatio(page, 150, 140, 260, b64)).toBeGreaterThan(0.6);
   });
 });
+
+// ---- 인물 탭 ----------------------------------------------------------------------
+
+declare global {
+  interface Window {
+    __fakePerson: { mode: 'person' | 'none' | 'face-only' };
+  }
+}
+
+/** The fake "person" covers x 100..300, y 45..270 of a 400x300 photo. */
+const PERSON_RECT = { x0: 100, y0: 45, x1: 300, y1: 270 };
+
+const snapshot = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.querySelector('canvas')!;
+    (window as unknown as { __snap: Uint8ClampedArray }).__snap = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.slice();
+  });
+
+/** Pixels that differ from the last snapshot, split into inside/outside a rectangle. */
+const diffAgainstSnapshot = (page: Page, r: { x0: number; y0: number; x1: number; y1: number }) =>
+  page.evaluate((r) => {
+    const c = document.querySelector('canvas')!;
+    const now = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    const snap = (window as unknown as { __snap: Uint8ClampedArray }).__snap;
+    let inside = 0, outside = 0;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4;
+        if (now[i] !== snap[i] || now[i + 1] !== snap[i + 1] || now[i + 2] !== snap[i + 2]) {
+          if (x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) inside++;
+          else outside++;
+        }
+      }
+    }
+    return { inside, outside };
+  }, r);
+
+test.describe('person tab', () => {
+  async function openPhoto(page: Page, mode: 'person' | 'none' | 'face-only' = 'person') {
+    await page.evaluate((m) => { window.__fakePerson.mode = m; }, mode);
+    await page.evaluate(() => window.__app.loadSynthetic(400, 300));
+    await page.locator('[data-tab="person"]').click();
+    await settle(page);
+  }
+
+  test('finds the person and enables the sliders', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('p-waist')).toBeEnabled();
+    await expect(page.getByTestId('person-status')).toContainText('사람을 찾았어요');
+  });
+
+  test('the waist slider reshapes the person but never touches the background', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('p-waist')).toBeEnabled();
+    await snapshot(page);
+    await setRange(page, 'p-waist', 100);
+    await settle(page);
+    const d = await diffAgainstSnapshot(page, PERSON_RECT);
+    expect(d.inside).toBeGreaterThan(0);
+    expect(d.outside).toBe(0);
+  });
+
+  test('the face sliders change only the person area too', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('p-jaw')).toBeEnabled();
+    await snapshot(page);
+    await setRange(page, 'p-jaw', 100);
+    await setRange(page, 'p-eyeSize', 100);
+    await settle(page);
+    const d = await diffAgainstSnapshot(page, PERSON_RECT);
+    expect(d.inside).toBeGreaterThan(0);
+    expect(d.outside).toBe(0);
+  });
+
+  test('moving a slider back to 0 restores the original picture', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('p-waist')).toBeEnabled();
+    await snapshot(page);
+    await setRange(page, 'p-waist', 100);
+    await setRange(page, 'p-waist', 0);
+    await settle(page);
+    const d = await diffAgainstSnapshot(page, PERSON_RECT);
+    expect(d).toEqual({ inside: 0, outside: 0 });
+  });
+
+  test('with nobody in the photo: a message, disabled sliders, and the other tabs still work', async ({ page }) => {
+    await openPhoto(page, 'none');
+    await expect(page.getByTestId('person-status')).toContainText('사람이 인식되지 않았어요');
+    await expect(page.getByTestId('p-waist')).toBeDisabled();
+    await expect(page.getByTestId('p-jaw')).toBeDisabled();
+
+    const before = await centerPixel(page);
+    await page.locator('[data-tab="color"]').click();
+    await page.getByTestId('tpl-warm').click();
+    await settle(page);
+    expect(await centerPixel(page)).not.toEqual(before);
+  });
+
+  test('when only the face is recognized the body sliders are off and say so', async ({ page }) => {
+    await openPhoto(page, 'face-only');
+    await expect(page.getByTestId('p-jaw')).toBeEnabled();
+    await expect(page.getByTestId('p-waist')).toBeDisabled();
+    await expect(page.getByTestId('person-status')).toContainText('몸은 인식되지 않았어요');
+  });
+
+  test('the person brush eraser keeps a corrected area out of the reshaping', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('p-waist')).toBeEnabled();
+    await setRange(page, 'p-brush-size', 120);
+    await page.getByTestId('person-eraser').click();
+    await drag(page, [0.15, 0.6775], [0.85, 0.6775]); // wipes y ≈ 155..251 across the person
+    await snapshot(page);
+    await setRange(page, 'p-waist', 100);
+    await settle(page);
+    const d = await diffAgainstSnapshot(page, { x0: 100, y0: 170, x1: 300, y1: 240 });
+    expect(d.inside).toBe(0);
+  });
+
+  test('the person outline shows on the person tab only', async ({ page }) => {
+    await openPhoto(page);
+    await expect(page.getByTestId('person-outline')).toBeVisible();
+    await page.locator('[data-tab="color"]').click();
+    await expect(page.getByTestId('person-outline')).toBeHidden();
+  });
+});

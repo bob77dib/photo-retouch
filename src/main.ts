@@ -1,12 +1,26 @@
 import './style.css';
+import type { PersonAnalyzer } from './person/analyzer';
+import { createMediapipeAnalyzer } from './person/mediapipe';
 import { colorTab } from './ui/colorTab';
 import { mosaicTab } from './ui/mosaicTab';
+import { personTab } from './ui/personTab';
 import { mountShell } from './ui/shell';
 
 const testMode = new URLSearchParams(location.search).has('test');
 
+let analyzer: PersonAnalyzer;
+if (testMode) {
+  // End-to-end tests swap in a fake so no AI model has to load.
+  const { createFakeAnalyzer } = await import('./person/fakeAnalyzer');
+  const fake = createFakeAnalyzer();
+  (window as unknown as { __fakePerson: unknown }).__fakePerson = fake;
+  analyzer = fake;
+} else {
+  analyzer = createMediapipeAnalyzer();
+}
+
 mountShell(document.getElementById('app')!, {
-  analyzer: { analyze: async () => null },
-  tabs: { color: colorTab, mosaic: mosaicTab },
+  analyzer,
+  tabs: { person: personTab, color: colorTab, mosaic: mosaicTab },
   testMode,
 });

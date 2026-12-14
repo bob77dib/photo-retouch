@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test --trace off",
-    "verify": "vitest run && playwright test --trace off"
+    "models": "node scripts/fetch-models.mjs",
+    "verify": "node scripts/fetch-models.mjs && vitest run && playwright test --trace off"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -17,5 +18,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0"
   }
 }
