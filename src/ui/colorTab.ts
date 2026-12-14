@@ -1,6 +1,6 @@
 import type { Adjust } from '../core/color';
 import { downscale, type ImageBuf } from '../core/image';
-import { applyTemplate, DEFAULT_INTENSITY, TEMPLATES } from '../core/templates';
+import { applyTemplate, DEFAULT_INTENSITY, defaultIntensityOf, TEMPLATES } from '../core/templates';
 import type { TabContext, TabModule } from './shell';
 
 const THUMB_SIDE = 96;
@@ -45,7 +45,7 @@ export const colorTab: TabModule = {
     const tplButtons = new Map(TEMPLATES.map((t) => [t.id, panel.querySelector<HTMLButtonElement>(`[data-testid="tpl-${t.id}"]`)!]));
     const intensity = panel.querySelector<HTMLInputElement>('[data-testid="intensity"]')!;
     const intensityOut = panel.querySelector<HTMLOutputElement>('[data-testid="intensity-value"]')!;
-    const intensityOf = (id: string) => ctx.store.get().intensities[id] ?? DEFAULT_INTENSITY;
+    const intensityOf = (id: string) => ctx.store.get().intensities[id] ?? defaultIntensityOf(id);
 
     let thumbSrc: ImageBuf | null = null;
 

@@ -2,7 +2,7 @@ import { applyAdjust, NEUTRAL, type Adjust } from './core/color';
 import { cloneBuf, type ImageBuf } from './core/image';
 import { applyMosaic } from './core/mosaic';
 import { rasterizeStrokes, resizeMask, type Stroke } from './core/strokes';
-import { applyTemplate, DEFAULT_INTENSITY, TEMPLATES } from './core/templates';
+import { applyTemplate, defaultIntensityOf, TEMPLATES } from './core/templates';
 import { applyPushes } from './core/warp';
 import type { PersonData } from './person/analyzer';
 import { NEUTRAL_PERSON, personParamsToPushes, type PersonParams } from './person/params';
@@ -12,7 +12,7 @@ export type { PersonData } from './person/analyzer';
 export interface EditState {
   /** Selected color template, or null for none. Only one at a time. */
   templateId: string | null;
-  /** Intensity 0..100 remembered per template id; missing = DEFAULT_INTENSITY. */
+  /** Intensity 0..100 remembered per template id; missing = that template's default (defaultIntensityOf). */
   intensities: Record<string, number>;
   adjust: Adjust;
   mosaicStrokes: Stroke[];
@@ -60,7 +60,7 @@ export function render(src: ImageBuf, state: EditState, person?: PersonData): Im
 
   const tpl = state.templateId ? TEMPLATES.find((t) => t.id === state.templateId) : undefined;
   if (tpl) {
-    cur = applyTemplate(cur, tpl, state.intensities[tpl.id] ?? DEFAULT_INTENSITY);
+    cur = applyTemplate(cur, tpl, state.intensities[tpl.id] ?? defaultIntensityOf(tpl.id));
   }
 
   if (!isZero(state.adjust)) {

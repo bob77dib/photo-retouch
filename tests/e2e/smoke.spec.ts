@@ -190,6 +190,38 @@ test.describe('color tab', () => {
     expect(warm).not.toEqual(food);
   });
 
+  test('the nine photo looks come after the basic templates, each with a preview, and start at 100%', async ({ page }) => {
+    const ids = await page.locator('[data-testid^="tpl-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.slice(4)));
+    expect(ids).toEqual(['auto', 'portrait', 'landscape', 'food', 'warm',
+      'icecream', 'g12', 'flashwhite', 'spotlight', 'deepflash', 'softflash', 'mattefilm', 'natural', 'cinema']);
+    expect(await page.getByTestId('tpl-icecream').innerText()).toBe('아이스크림');
+    expect(await thumbPixel(page, 'cinema')).not.toEqual(await thumbPixel(page, 'icecream'));
+
+    await page.getByTestId('tpl-deepflash').click();
+    await settle(page);
+    expect(await page.getByTestId('intensity').inputValue()).toBe('100');
+    expect(await centerPixel(page)).not.toEqual(original);
+    await page.getByTestId('tpl-warm').click(); // a basic template still starts at 70
+    expect(await page.getByTestId('intensity').inputValue()).toBe('70');
+  });
+
+  test('a photo look at 100% is what gets saved, at full resolution', async ({ page }) => {
+    await page.getByTestId('tpl-flashwhite').click();
+    await settle(page);
+    const preview = await centerPixel(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('save').click()]);
+    const fs = await import('node:fs');
+    const png = fs.readFileSync((await download.path())!);
+    expect(png.readUInt32BE(16)).toBe(400);
+    const saved = await page.evaluate(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const d = g.getImageData(img.width >> 1, img.height >> 1, 1, 1).data; return [d[0], d[1], d[2]];
+    }, png.toString('base64'));
+    expect(dist(saved, preview)).toBeLessThan(6);
+  });
+
   test('a thumbnail follows its template intensity', async ({ page }) => {
     const before = await thumbPixel(page, 'warm');
     await page.getByTestId('tpl-warm').click();

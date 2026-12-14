@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBuf, type ImageBuf } from '../../src/core/image';
-import { applyTemplate, autoLevels, DEFAULT_INTENSITY, TEMPLATES } from '../../src/core/templates';
+import { applyLook, applyTemplate, autoLevels, DEFAULT_INTENSITY, defaultIntensityOf, LIGHT_CENTER, TEMPLATES, type Look } from '../../src/core/templates';
 
 /** Low-contrast tinted gradient with a colored patch, so every template has something to change. */
 function sample(): ImageBuf {
@@ -33,9 +33,34 @@ const meanAbsDiff = (a: ImageBuf, b: ImageBuf) => {
 };
 
 describe('TEMPLATES', () => {
-  it('has the five templates in order and a default intensity of 70', () => {
-    expect(TEMPLATES.map((t) => t.id)).toEqual(['auto', 'portrait', 'landscape', 'food', 'warm']);
+  it('has the five basic templates first, then the nine photo looks, with a default intensity of 70', () => {
+    expect(TEMPLATES.map((t) => t.id)).toEqual([
+      'auto', 'portrait', 'landscape', 'food', 'warm',
+      'icecream', 'g12', 'flashwhite', 'spotlight', 'deepflash', 'softflash', 'mattefilm', 'natural', 'cinema',
+    ]);
     expect(DEFAULT_INTENSITY).toBe(70);
+  });
+
+  it('photo looks start at 100% (the strength they were measured at); basic templates at 70%', () => {
+    expect(defaultIntensityOf('warm')).toBe(70);
+    for (const id of ['icecream', 'g12', 'cinema']) expect(defaultIntensityOf(id)).toBe(100);
+    expect(defaultIntensityOf('no-such-template')).toBe(70);
+  });
+
+  it('every photo look has three 17-point rising curves, a 3x3 matrix and a light falloff', () => {
+    const looks = TEMPLATES.filter((t) => t.look);
+    expect(looks).toHaveLength(9);
+    for (const t of looks) {
+      const l = t.look!;
+      expect(l.curves).toHaveLength(3);
+      for (const c of l.curves) {
+        expect(c).toHaveLength(17);
+        for (let i = 1; i < 17; i++) expect(c[i]).toBeGreaterThanOrEqual(c[i - 1]);
+      }
+      expect(l.matrix).toHaveLength(9);
+      expect(l.falloff).toBeGreaterThanOrEqual(0);
+      expect(l.falloff).toBeLessThan(0.6);
+    }
   });
 });
 
@@ -94,5 +119,55 @@ describe('autoLevels', () => {
     const b = createBuf(8, 8, [90, 120, 150, 255]);
     const out = autoLevels(b);
     expect(same(out, b)).toBe(true);
+  });
+});
+
+const IDENTITY: Look = {
+  curves: [0, 1, 2].map(() => Array.from({ length: 17 }, (_, i) => (i * 255) / 16)) as Look['curves'],
+  matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  falloff: 0,
+};
+
+describe('applyLook', () => {
+  const flat = (w: number, h: number, rgb: [number, number, number]) => createBuf(w, h, [...rgb, 255]);
+  const px = (b: ImageBuf, x: number, y: number) => Array.from(b.data.slice((y * b.width + x) * 4, (y * b.width + x) * 4 + 4));
+
+  it('an identity look leaves the picture unchanged', () => {
+    const img = sample();
+    expect(meanAbsDiff(applyLook(img, IDENTITY), img)).toBeLessThan(0.6);
+  });
+
+  it('maps each channel through its own curve', () => {
+    const half: Look = { ...IDENTITY, curves: [IDENTITY.curves[0].map((v) => v / 2), IDENTITY.curves[1], IDENTITY.curves[2]] as Look['curves'] };
+    const out = applyLook(flat(4, 4, [200, 100, 50]), half);
+    const [r, g, b, a] = px(out, 1, 1);
+    expect(r).toBeCloseTo(100, -0.5);
+    expect(g).toBeCloseTo(100, -0.5);
+    expect(b).toBeCloseTo(50, -0.5);
+    expect(a).toBe(255);
+  });
+
+  it('mixes channels with the matrix (rows = output channels)', () => {
+    const swap: Look = { ...IDENTITY, matrix: [0, 0, 1, 0, 1, 0, 1, 0, 0] }; // swap red and blue
+    expect(px(applyLook(flat(2, 2, [200, 100, 50]), swap), 0, 0).slice(0, 3)).toEqual([50, 100, 200]);
+  });
+
+  it('the light falloff keeps the light centre and darkens the far corners, the same at any resolution', () => {
+    const lit: Look = { ...IDENTITY, falloff: 0.4 };
+    for (const side of [50, 200]) {
+      const out = applyLook(flat(side, side, [160, 160, 160]), lit);
+      const cx = Math.round(LIGHT_CENTER.x * (side - 1)), cy = Math.round(LIGHT_CENTER.y * (side - 1));
+      expect(Math.abs(px(out, cx, cy)[0] - 160)).toBeLessThanOrEqual(2);
+      const corner = px(out, 0, 0)[0];
+      // top-left corner: r2 = (0.5^2 + 0.6^2) / 0.5 = 1.22 -> gain 1 - 0.4 * 1.22 = 0.512
+      expect(Math.abs(corner - 160 * 0.512)).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('does not mutate the input', () => {
+    const img = sample();
+    const before = Uint8ClampedArray.from(img.data);
+    applyLook(img, { ...IDENTITY, falloff: 0.3, matrix: [0.9, 0.1, 0, 0, 1, 0, 0, 0.2, 0.8] });
+    expect(Buffer.compare(Buffer.from(before), Buffer.from(img.data))).toBe(0);
   });
 });
