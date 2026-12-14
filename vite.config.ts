@@ -22,6 +22,8 @@ function swBuildId(): Plugin {
 }
 
 export default defineConfig({
+  // '/' locally; the GitHub Pages build sets BASE_PATH=/<repo>/ because the app lives under that folder.
+  base: process.env.BASE_PATH || '/',
   plugins: [swBuildId()],
   test: {
     include: ['tests/**/*.test.ts'],

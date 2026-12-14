@@ -30,7 +30,7 @@ self.addEventListener('fetch', (event) => {
           if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(url.pathname, copy)); }
           return res;
         })
-        .catch(() => caches.match(url.pathname, MATCH).then((hit) => hit || caches.match('/', MATCH))),
+        .catch(() => caches.match(url.pathname, MATCH).then((hit) => hit || caches.match(new URL(self.registration.scope).pathname, MATCH))),
     );
     return;
   }

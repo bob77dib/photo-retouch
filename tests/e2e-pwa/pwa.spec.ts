@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const ORIGIN = 'http://localhost:4199';
+// The app's folder: '/' locally, '/photo-retouch/' on GitHub Pages (BASE_PATH).
+const APP = ORIGIN + (process.env.BASE_PATH || '/');
 
 /** A small plain JPEG made in the page (no person in it). */
 const makeJpeg = async (page: Page) => {
@@ -23,16 +25,19 @@ const personStatus = (page: Page) => page.getByTestId('person-status');
 const finished = /사람을 찾았어요|사람이 인식되지 않았어요/;
 
 test('declares itself as an installable app', async ({ page }) => {
-  await page.goto('/');
+  await page.goto(APP);
   const href = await page.locator('link[rel="manifest"]').getAttribute('href');
   expect(href).toBeTruthy();
-  const manifest = await (await page.request.get(new URL(href!, ORIGIN).toString())).json();
+  const manifestUrl = new URL(href!, page.url()).toString();
+  expect(manifestUrl.startsWith(APP)).toBe(true);
+  const manifest = await (await page.request.get(manifestUrl)).json();
+  expect(new URL(manifest.start_url, manifestUrl).toString()).toBe(APP);
   expect(manifest.name).toBe('사진 보정');
   expect(manifest.display).toBe('standalone');
   const sizes = manifest.icons.map((i: { sizes: string }) => i.sizes);
   expect(sizes).toEqual(expect.arrayContaining(['192x192', '512x512']));
   for (const icon of manifest.icons) {
-    const res = await page.request.get(new URL(icon.src, ORIGIN).toString());
+    const res = await page.request.get(new URL(icon.src, manifestUrl).toString());
     expect(res.status()).toBe(200);
   }
   await expect(page.locator('link[rel="icon"]')).toHaveCount(1);
@@ -45,14 +50,14 @@ test('while used (including AI analysis of a photo) it only talks to its own ser
     const u = new URL(r.url());
     if (u.origin !== ORIGIN && u.protocol.startsWith('http')) foreign.push(r.url());
   });
-  await page.goto('/');
+  await page.goto(APP);
   await page.getByTestId('file-input').setInputFiles(await makeJpeg(page));
   await expect(personStatus(page)).toHaveText(finished, { timeout: 60_000 });
   expect(foreign).toEqual([]);
 });
 
 test('works offline once it has been opened online: reload, open a photo, analyze it', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto(APP);
   await expect(page.locator('html')).toHaveAttribute('data-offline-ready', 'true', { timeout: 80_000 });
 
   await context.setOffline(true);
@@ -68,7 +73,7 @@ test('works offline once it has been opened online: reload, open a photo, analyz
 });
 
 test('the service worker cache name carries a per-build id, so a new release replaces old files', async ({ page }) => {
-  const sw = await (await page.request.get(`${ORIGIN}/sw.js`)).text();
+  const sw = await (await page.request.get(`${APP}sw.js`)).text();
   expect(sw).not.toContain('__BUILD_ID__');
   expect(sw).toMatch(/retouch-[0-9a-f]{8,}/);
 });

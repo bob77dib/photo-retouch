@@ -13,7 +13,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'npm run build && npm run preview -- --port 4199 --strictPort',
-    url: 'http://localhost:4199',
+    url: `http://localhost:4199${process.env.BASE_PATH || '/'}`,
     reuseExistingServer: false,
     timeout: 180_000,
   },
