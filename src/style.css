@@ -25,3 +25,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .row { display: grid; grid-template-columns: 52px 1fr 36px; gap: 8px; align-items: center; margin: 6px 0; color: var(--muted); font-size: 13px; }
 .row input[type=range] { width: 100%; accent-color: var(--accent); }
 .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.btn-row { display: flex; gap: 8px; margin: 8px 0; }
+.btn.active { background: var(--accent); border-color: var(--accent); color: #1a0d08; }
+.note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }

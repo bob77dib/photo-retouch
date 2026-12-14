@@ -213,3 +213,102 @@ test.describe('color tab', () => {
     expect(await centerPixel(page)).toEqual(original);
   });
 });
+
+// ---- 모자이크 탭 ----------------------------------------------------------------
+
+/** Share of horizontally adjacent pixel pairs (row y, x0..x1) whose RGB is identical. 1 = fully blocky. */
+const equalAdjacentRatio = (page: Page, y: number, x0: number, x1: number, pngB64?: string) =>
+  page.evaluate(
+    async ({ y, x0, x1, pngB64 }) => {
+      let g: CanvasRenderingContext2D;
+      if (pngB64) {
+        const bytes = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const c = document.createElement('canvas');
+        c.width = bmp.width; c.height = bmp.height;
+        g = c.getContext('2d')!;
+        g.drawImage(bmp, 0, 0);
+      } else {
+        g = document.querySelector('canvas')!.getContext('2d')!;
+      }
+      const d = g.getImageData(x0, y, x1 - x0 + 1, 1).data;
+      let same = 0, pairs = 0;
+      for (let i = 0; i + 4 < d.length; i += 4) {
+        pairs++;
+        if (d[i] === d[i + 4] && d[i + 1] === d[i + 5] && d[i + 2] === d[i + 6]) same++;
+      }
+      return same / pairs;
+    },
+    { y, x0, x1, pngB64 },
+  );
+
+/** Drag over the photo using fractions of the canvas box. */
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  const at = ([fx, fy]: [number, number]) => [box.x + box.width * fx, box.y + box.height * fy] as const;
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  await page.mouse.move(...at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), { steps: 5 });
+  await page.mouse.move(...at(to), { steps: 5 });
+  await page.mouse.up();
+  await settle(page);
+}
+
+test.describe('mosaic tab', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => window.__app.loadSynthetic(400, 300));
+    await page.locator('[data-tab="mosaic"]').click();
+    await settle(page);
+  });
+
+  test('painting over the photo mosaics only where you painted', async ({ page }) => {
+    expect(await equalAdjacentRatio(page, 150, 100, 300)).toBeLessThan(0.2);
+    const cornerBefore = await page.evaluate(() => Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(2, 2, 1, 1).data));
+    await drag(page, [0.3, 0.5], [0.7, 0.5]);
+    expect(await equalAdjacentRatio(page, 150, 140, 260)).toBeGreaterThan(0.6);
+    const cornerAfter = await page.evaluate(() => Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(2, 2, 1, 1).data));
+    expect(cornerAfter).toEqual(cornerBefore);
+  });
+
+  test('dragging past the edge of the photo causes no error', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await drag(page, [0.9, 0.9], [1.4, 1.3]);
+    await drag(page, [0.1, 0.1], [-0.3, -0.2]);
+    expect(errors).toEqual([]);
+  });
+
+  test('the eraser removes the mosaic again', async ({ page }) => {
+    await drag(page, [0.3, 0.5], [0.7, 0.5]);
+    await page.getByTestId('eraser').click();
+    await drag(page, [0.2, 0.5], [0.8, 0.5]);
+    expect(await equalAdjacentRatio(page, 150, 140, 260)).toBeLessThan(0.2);
+  });
+
+  test('the mosaic undo button removes only the last stroke', async ({ page }) => {
+    await drag(page, [0.3, 0.3], [0.7, 0.3]);
+    await drag(page, [0.3, 0.7], [0.7, 0.7]);
+    await page.getByTestId('mosaic-undo').click();
+    await settle(page);
+    expect(await equalAdjacentRatio(page, 210, 140, 260)).toBeLessThan(0.2); // second stroke gone
+    expect(await equalAdjacentRatio(page, 90, 140, 260)).toBeGreaterThan(0.6); // first stroke stays
+  });
+
+  test('a bigger mosaic block size makes bigger blocks', async ({ page }) => {
+    await setRange(page, 'mosaic-block', 4);
+    await drag(page, [0.3, 0.5], [0.7, 0.5]);
+    const small = await equalAdjacentRatio(page, 150, 140, 260);
+    await setRange(page, 'mosaic-block', 60);
+    await settle(page);
+    const big = await equalAdjacentRatio(page, 150, 140, 260);
+    expect(big).toBeGreaterThan(small);
+  });
+
+  test('the saved file has the mosaic baked in', async ({ page }) => {
+    await drag(page, [0.3, 0.5], [0.7, 0.5]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('save').click()]);
+    const fs = await import('node:fs');
+    const b64 = fs.readFileSync((await download.path())!).toString('base64');
+    expect(await equalAdjacentRatio(page, 150, 140, 260, b64)).toBeGreaterThan(0.6);
+  });
+});
