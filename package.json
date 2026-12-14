@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "verify": "vitest run && playwright test --trace off"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
